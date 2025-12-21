@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KVKK RAG Viewer</title>
+    <style>
+      :root {
+        --bg: #f3f0e8;
+        --panel: #ffffff;
+        --ink: #1b1b1b;
+        --muted: #6b6b6b;
+        --accent: #0a4d8c;
+        --highlight: rgba(255, 199, 0, 0.35);
+        --stroke: #c9c0b5;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "IBM Plex Serif", "Georgia", serif;
+        color: var(--ink);
+        background: radial-gradient(circle at top left, #fefcf5, #efe9dd 60%, #e6dfd1);
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      header {
+        padding: 24px 32px 8px;
+        flex: 0 0 auto;
+      }
+
+      header h1 {
+        margin: 0 0 8px;
+        font-size: 28px;
+        letter-spacing: 0.5px;
+      }
+
+      header p {
+        margin: 0;
+        color: var(--muted);
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr);
+        gap: 16px;
+        padding: 16px 32px 32px;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--stroke);
+        border-radius: 16px;
+        padding: 16px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+        height: 100%;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+
+      .panel-left {
+        overflow: auto;
+      }
+
+      .panel h2 {
+        margin: 0 0 12px;
+        font-size: 18px;
+      }
+
+      textarea,
+      input,
+      button {
+        font-family: "IBM Plex Sans", "Arial", sans-serif;
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 80px;
+        padding: 10px;
+        border-radius: 10px;
+        border: 1px solid var(--stroke);
+        resize: vertical;
+        margin-bottom: 8px;
+      }
+
+      .actions {
+        display: flex;
+        gap: 8px;
+      }
+
+      button {
+        padding: 10px 12px;
+        border: none;
+        border-radius: 10px;
+        background: var(--accent);
+        color: white;
+        cursor: pointer;
+      }
+
+      button.secondary {
+        background: #3a3a3a;
+      }
+
+      .viewer {
+        position: relative;
+        width: 100%;
+        min-height: 0;
+        flex: 1 1 auto;
+        background: #fffdf8;
+        border: 1px dashed var(--stroke);
+        border-radius: 16px;
+        padding: 12px;
+        overflow-y: auto;
+        display: block;
+      }
+
+      .pdf-wrap {
+        position: relative;
+        width: 100%;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+      }
+
+      #pdfCanvas {
+        max-width: 100%;
+        height: auto;
+        display: block;
+        border-radius: 8px;
+      }
+
+      .page-overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        pointer-events: none;
+      }
+
+      .page {
+        position: relative;
+        margin: 0 auto 12px;
+      }
+
+      #multiPage {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+      }
+
+      .bbox {
+        position: absolute;
+        border: 2px solid #f7a800;
+        background: var(--highlight);
+        border-radius: 6px;
+      }
+
+      .answer {
+        white-space: pre-wrap;
+        font-family: "IBM Plex Sans", "Arial", sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+
+      .chip {
+        background: #e9e2d6;
+        color: #3a3a3a;
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 12px;
+        cursor: pointer;
+        border: 1px solid #d5cbbd;
+      }
+
+      .tooltip {
+        position: fixed;
+        background: #1e1e1e;
+        color: #fff;
+        padding: 10px 12px;
+        border-radius: 10px;
+        font-size: 12px;
+        max-width: 280px;
+        line-height: 1.4;
+        z-index: 10;
+        display: none;
+      }
+
+      .highlight-paragraph {
+        position: absolute;
+        border: 2px solid #f7a800;
+        background: rgba(255, 199, 0, 0.2);
+        border-radius: 6px;
+      }
+
+      .highlight-evidence {
+        position: absolute;
+        border: 2px solid #ff6a00;
+        background: rgba(255, 140, 0, 0.2);
+        border-radius: 6px;
+      }
+
+      @media (max-width: 960px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+        .viewer {
+          min-height: 420px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>KVKK RAG Viewer</h1>
+      <p>Ask questions and highlight citations on the source page.</p>
+    </header>
+
+    <div class="layout">
+      <div class="panel panel-left">
+        <h2>Query</h2>
+        <textarea id="query" placeholder="Ask a question..." rows="4"></textarea>
+        <div class="actions">
+          <button id="answer" class="secondary">Answer</button>
+        </div>
+
+        <div style="margin-top: 16px">
+          <h2>Answer</h2>
+          <div id="answerText" class="answer">No answer yet.</div>
+          <div id="chips" class="chips"></div>
+        </div>
+      </div>
+
+      <div class="panel viewer" id="viewer">
+        <div class="pdf-wrap" id="pdfWrap">
+          <div id="multiPage"></div>
+        </div>
+        <div id="tooltip" class="tooltip"></div>
+      </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+      const queryEl = document.getElementById("query");
+      const answerBtn = document.getElementById("answer");
+      const answerEl = document.getElementById("answerText");
+      const chipsEl = document.getElementById("chips");
+      const tooltipEl = document.getElementById("tooltip");
+      const pdfWrap = document.getElementById("pdfWrap");
+      const multiPageEl = document.getElementById("multiPage");
+      const viewerEl = document.getElementById("viewer");
+
+      let currentChunks = [];
+      let pdfDoc = null;
+      let pageSizes = {};
+      let pageSizesPromise = null;
+      let renderToken = 0;
+
+      function clearOverlay(targetOverlay) {
+        if (!targetOverlay) return;
+        targetOverlay.innerHTML = "";
+      }
+
+      function drawBoxes(chunk, targetOverlay, scaleX, scaleY, canvasEl) {
+        clearOverlay(targetOverlay);
+        targetOverlay.style.width = `${canvasEl.width}px`;
+        targetOverlay.style.height = `${canvasEl.height}px`;
+
+        if (chunk.bbox) {
+          const paragraph = document.createElement("div");
+          paragraph.className = "highlight-paragraph";
+          paragraph.style.left = `${chunk.bbox.x * scaleX}px`;
+          paragraph.style.top = `${chunk.bbox.y * scaleY}px`;
+          paragraph.style.width = `${chunk.bbox.w * scaleX}px`;
+          paragraph.style.height = `${chunk.bbox.h * scaleY}px`;
+          targetOverlay.appendChild(paragraph);
+        }
+      }
+
+      async function renderPageToCanvas(pageNumber, pageEl, canvasEl, overlay, chunk) {
+        if (!pdfDoc) return;
+        const page = await pdfDoc.getPage(pageNumber);
+        const viewport = page.getViewport({ scale: 1 });
+        const containerWidth = pdfWrap.clientWidth - 24;
+        const scale = containerWidth / viewport.width;
+        const scaledViewport = page.getViewport({ scale });
+        canvasEl.width = scaledViewport.width;
+        canvasEl.height = scaledViewport.height;
+        pageEl.style.width = `${canvasEl.width}px`;
+        pageEl.style.height = `${canvasEl.height}px`;
+        const ctx = canvasEl.getContext("2d");
+        await page.render({ canvasContext: ctx, viewport: scaledViewport }).promise;
+
+        const pageKey = String(pageNumber);
+        const size = pageSizes[pageKey];
+        if (!size || !chunk || !overlay) {
+          clearOverlay(overlay);
+          return;
+        }
+        const scaleX = canvasEl.width / size.width;
+        const scaleY = canvasEl.height / size.height;
+        drawBoxes(chunk, overlay, scaleX, scaleY, canvasEl);
+      }
+
+      async function ensurePdfLoaded() {
+        if (pdfDoc) return;
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        pdfDoc = await pdfjsLib.getDocument("/pdf/kvkk.pdf").promise;
+      }
+
+      async function loadPageSizes() {
+        const res = await fetch("/data/pages.json");
+        const data = await res.json();
+        pageSizes = data.pages || {};
+      }
+
+      async function ensurePageSizesLoaded() {
+        if (pageSizesPromise) return pageSizesPromise;
+        pageSizesPromise = loadPageSizes();
+        return pageSizesPromise;
+      }
+
+      async function renderFullDocument(chunk) {
+        const token = ++renderToken;
+        await ensurePageSizesLoaded();
+        if (token !== renderToken) return;
+        await ensurePdfLoaded();
+        if (token !== renderToken) return;
+        multiPageEl.innerHTML = "";
+        for (let pageNumber = 1; pageNumber <= pdfDoc.numPages; pageNumber += 1) {
+          if (token !== renderToken) return;
+          const pageEl = document.createElement("div");
+          pageEl.className = "page";
+          pageEl.dataset.page = String(pageNumber);
+          const pageCanvas = document.createElement("canvas");
+          const pageOverlay = document.createElement("div");
+          pageOverlay.className = "page-overlay";
+          pageEl.appendChild(pageCanvas);
+          pageEl.appendChild(pageOverlay);
+          multiPageEl.appendChild(pageEl);
+          const highlight =
+            chunk && Number(chunk.page) === pageNumber ? chunk : null;
+          await renderPageToCanvas(pageNumber, pageEl, pageCanvas, pageOverlay, highlight);
+        }
+        if (token !== renderToken) return;
+        scrollToHighlight(chunk);
+      }
+
+      function renderChips(chunks) {
+        chipsEl.innerHTML = "";
+        if (!chunks.length) return;
+        chunks.forEach((chunk) => {
+          const chip = document.createElement("div");
+          chip.className = "chip";
+          chip.textContent = `${chunk.ref} p.${chunk.page}`;
+          chip.addEventListener("mouseenter", () => {
+            tooltipEl.style.display = "block";
+            tooltipEl.textContent = chunk.excerpt || chunk.text.slice(0, 200);
+          });
+          chip.addEventListener("mousemove", (evt) => {
+            tooltipEl.style.left = `${evt.clientX + 16}px`;
+            tooltipEl.style.top = `${evt.clientY + 16}px`;
+          });
+          chip.addEventListener("mouseleave", () => {
+            tooltipEl.style.display = "none";
+          });
+          chip.addEventListener("click", async () => {
+            await renderFullDocument(chunk);
+          });
+          chipsEl.appendChild(chip);
+        });
+      }
+
+      function scrollToHighlight(chunk) {
+        if (!chunk) return;
+        const pageEl = pdfWrap.querySelector(`.page[data-page="${chunk.page}"]`);
+        if (!pageEl) return;
+        requestAnimationFrame(() => {
+          const containerRect = viewerEl.getBoundingClientRect();
+          const pageRect = pageEl.getBoundingClientRect();
+          const canvasEl = pageEl.querySelector("canvas");
+          const size = pageSizes[String(chunk.page)];
+          const bbox = chunk.bbox;
+          const hasBox =
+            bbox &&
+            Number.isFinite(bbox.x) &&
+            Number.isFinite(bbox.y) &&
+            Number.isFinite(bbox.w) &&
+            Number.isFinite(bbox.h);
+          if (canvasEl && size && hasBox) {
+            const scaleY = canvasEl.height / size.height;
+            const pageTop = pageRect.top - containerRect.top + viewerEl.scrollTop;
+            const targetY = pageTop + bbox.y * scaleY;
+            const targetHeight = bbox.h * scaleY;
+            const desired =
+              targetY - (viewerEl.clientHeight / 2 - targetHeight / 2);
+            const maxScroll = viewerEl.scrollHeight - viewerEl.clientHeight;
+            const clamped = Math.max(0, Math.min(desired, maxScroll));
+            viewerEl.scrollTo({ top: clamped, behavior: "smooth" });
+            return;
+          }
+          const desired = pageRect.top - containerRect.top + viewerEl.scrollTop - 12;
+          const maxScroll = viewerEl.scrollHeight - viewerEl.clientHeight;
+          const clamped = Math.max(0, Math.min(desired, maxScroll));
+          viewerEl.scrollTo({ top: clamped, behavior: "smooth" });
+        });
+      }
+
+      async function doAnswer() {
+        const query = queryEl.value.trim();
+        if (!query) return;
+        answerEl.textContent = "Thinking...";
+        const res = await fetch("/answer", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query, topK: 5 }),
+        });
+        const data = await res.json();
+        answerEl.textContent = data.answer || "No answer returned.";
+        currentChunks = data.citations || [];
+        renderChips(currentChunks);
+      }
+
+      answerBtn.addEventListener("click", doAnswer);
+      loadPageSizes();
+    </script>
+  </body>
+</html>

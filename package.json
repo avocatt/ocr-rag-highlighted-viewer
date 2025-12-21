@@ -1,0 +1,16 @@
+{
+  "name": "tesseract-mistral-ocr-comparison",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build:chunks": "node scripts/build-chunks.js",
+    "build:index": "node scripts/build-index.js",
+    "dev": "node server/app.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "openai": "^4.57.0"
+  }
+}
